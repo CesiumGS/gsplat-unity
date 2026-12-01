@@ -36,34 +36,54 @@ namespace Gsplat
         public void Dispose();
     }
 
+    /// <summary>
+    /// A method of sorting a gsplat's splats back to front for a camera. <see cref="GsplatSorter"/> calls
+    /// <see cref="ComputeDepth"/> for every gsplat it draws, then <see cref="Sort"/> for the ones that need
+    /// re-sorting this frame.
+    /// </summary>
+    /// <remarks>
+    /// After sorting, <see cref="ISorterResource.OrderBuffer"/> must hold the first
+    /// <see cref="IGsplat.RemainingCount"/> splat indices back to front, and
+    /// <see cref="ISorterResource.InputKeys"/> must hold the view-space depths of those splats in the same order.
+    /// The draw and the global merge read these buffers directly, so they don't need to know which pass ran.
+    /// </remarks>
+    public interface IGsplatSortPass
+    {
+        /// <summary>
+        /// Whether this pass can sort on the current platform and graphics API.
+        /// </summary>
+        public bool Valid { get; }
+
+        /// <summary>
+        /// Whether this pass can sort an <see cref="ISorterResource.OrderBuffer"/> that has been filtered with
+        /// cutouts. If false, cutouts are ignored.
+        /// </summary>
+        public bool SupportsCutouts { get; }
+
+        /// <summary>
+        /// Creates the per-gsplat resource this pass sorts with.
+        /// </summary>
+        /// <param name="count">The number of splats in the gsplat.</param>
+        /// <param name="orderBuffer">The gsplat's order buffer, which the resource exposes but doesn't own.</param>
+        /// <returns>The new resource. The caller owns it and must dispose it.</returns>
+        public ISorterResource CreateResource(uint count, GraphicsBuffer orderBuffer);
+
+        /// <summary>
+        /// Called once per camera per frame for every active gsplat with splats to draw, before any
+        /// <see cref="Sort"/> call for that camera.
+        /// </summary>
+        public void ComputeDepth(CommandBuffer cmd, IGsplat gs, Camera camera);
+
+        /// <summary>
+        /// Called after <see cref="ComputeDepth"/>, only for gsplats that need re-sorting this frame.
+        /// </summary>
+        public void Sort(CommandBuffer cmd, IGsplat gs, Camera camera);
+    }
+
     // some codes of this class originated from the GaussianSplatRenderSystem in aras-p/UnityGaussianSplatting by Aras Pranckevičius
     // https://github.com/aras-p/UnityGaussianSplatting/blob/main/package/Runtime/GaussianSplatRenderer.cs
     public class GsplatSorter
     {
-        class Resource : ISorterResource
-        {
-            public GraphicsBuffer OrderBuffer { get; }
-
-            public GraphicsBuffer InputKeys { get; private set; }
-            public GsplatSortPass.SupportResources Resources { get; }
-            public bool Initialized { get; set; }
-
-            public Resource(uint count, GraphicsBuffer orderBuffer)
-            {
-                OrderBuffer = orderBuffer;
-                InputKeys = new GraphicsBuffer(GraphicsBuffer.Target.Structured, (int)count, sizeof(uint));
-                Resources = GsplatSortPass.SupportResources.Load(count);
-                Initialized = false;
-            }
-
-            public void Dispose()
-            {
-                InputKeys?.Dispose();
-                Resources.Dispose();
-                InputKeys = null;
-            }
-        }
-
         public static GsplatSorter Instance => s_instance ??= new GsplatSorter();
         static GsplatSorter s_instance;
 
@@ -72,7 +92,7 @@ namespace Gsplat
         readonly HashSet<Camera> m_camerasInjected = new();
         readonly List<IGsplat> m_activeGsplats = new();
         readonly HashSet<ulong> m_warnedUncompressed = new();
-        GsplatSortPass m_sortPass;
+        IGsplatSortPass m_sortPass;
         public const string k_passName = "SortGsplats";
         const string k_depthPassName = "Gsplat.ComputeDepth";
         const string k_radixSortPassName = "Gsplat.RadixSort";
@@ -83,6 +103,11 @@ namespace Gsplat
         public bool GlobalRenderEnabled { get; private set; }
 
         public bool Valid => m_sortPass is { Valid: true };
+
+        /// <summary>
+        /// Whether the active sort pass can sort an order buffer that has been filtered with cutouts.
+        /// </summary>
+        public bool SupportsCutouts => m_sortPass != null && m_sortPass.SupportsCutouts;
 
         public void InitSorter(ComputeShader computeShader)
         {
@@ -202,7 +227,7 @@ namespace Gsplat
             foreach (var gs in m_activeGsplats)
             {
                 if (gs.RemainingCount <= 0) continue;
-                gs.ComputeDepth(cmd, camera.worldToCameraMatrix * gs.transform.localToWorldMatrix);
+                m_sortPass.ComputeDepth(cmd, gs, camera);
             }
 
             cmd.EndSample(k_depthPassName);
@@ -211,24 +236,10 @@ namespace Gsplat
             cmd.BeginSample(k_radixSortPassName);
             foreach (var gs in m_activeGsplats)
             {
-                if (gs.SorterResource is not Resource res) continue;
                 if (!gs.ComputeSortRequired || gs.RemainingCount <= 0)
                     continue;
 
-                if (!res.Initialized)
-                {
-                    m_sortPass.InitPayload(cmd, res.OrderBuffer, (uint)res.OrderBuffer.count);
-                    res.Initialized = true;
-                }
-
-                m_sortPass.Dispatch(cmd, new GsplatSortPass.Args
-                {
-                    Count = gs.RemainingCount,
-                    MatrixMv = camera.worldToCameraMatrix * gs.transform.localToWorldMatrix,
-                    InputKeys = res.InputKeys,
-                    InputValues = res.OrderBuffer,
-                    Resources = res.Resources
-                });
+                m_sortPass.Sort(cmd, gs, camera);
             }
 
             cmd.EndSample(k_radixSortPassName);
@@ -262,7 +273,18 @@ namespace Gsplat
 
         public ISorterResource CreateSorterResource(uint count, GraphicsBuffer orderBuffer)
         {
-            return new Resource(count, orderBuffer);
+            if (m_sortPass == null)
+            {
+                // Loading GsplatSettings is what creates the sort pass. In a player, a renderer can get here
+                // before anything else has loaded them.
+                _ = GsplatSettings.Instance;
+                if (m_sortPass == null)
+                {
+                    return null;
+                }
+            }
+
+            return m_sortPass.CreateResource(count, orderBuffer);
         }
     }
 }

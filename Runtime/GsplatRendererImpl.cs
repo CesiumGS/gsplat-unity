@@ -92,7 +92,7 @@ namespace Gsplat
 
         public void DispatchInitOrder(GsplatCutout[] cutouts, Matrix4x4 matrixWorld, bool cutoutsUpdateBounds)
         {
-            if (cutouts.Length == 0)
+            if (cutouts.Length == 0 || !GsplatSorter.Instance.SupportsCutouts)
             {
                 if (m_cutoutsData.Length > 0)
                     SorterResource.Initialized = false;
