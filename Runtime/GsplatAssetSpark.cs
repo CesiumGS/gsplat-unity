@@ -5,6 +5,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using Unity.Collections;
 using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -160,6 +161,26 @@ namespace Gsplat
             else
                 cs.DisableKeyword("UPDATE_BOUNDS");
             cs.Dispatch(m_kernelInitOrder, (int)GsplatUtils.DivRoundUp(res.UploadedCount, 1024), 1, 1);
+        }
+
+        /// <inheritdoc/>
+        public override bool TryGetPositions(NativeArray<float3> positions)
+        {
+            if (PackedSplats == null || PackedSplats.Length != SplatCount || positions.Length != SplatCount)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < PackedSplats.Length; i++)
+            {
+                uint4 word = PackedSplats[i];
+                positions[i] = new float3(
+                    math.f16tof32(word.y & 0xffffu),
+                    math.f16tof32(word.y >> 16),
+                    math.f16tof32(word.z & 0xffffu));
+            }
+
+            return true;
         }
 
         public override void LoadFromPly(string plyPath, ProgressCallback progressCallback = null,

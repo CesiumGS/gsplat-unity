@@ -3,6 +3,8 @@
 
 using System;
 using System.Collections.Generic;
+using Unity.Collections;
+using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Vector3 = UnityEngine.Vector3;
@@ -43,6 +45,8 @@ namespace Gsplat
 
         GsplatCutout.ShaderData[] m_cutoutsData;
         uint m_prevSplatCount;
+        int m_sorterResourceVersion;
+        static bool s_warnedCutoutsUnsupported;
 
         public GsplatRendererImpl(uint splatCount)
         {
@@ -64,6 +68,34 @@ namespace Gsplat
 
         public void ComputeDepth(CommandBuffer cmd, Matrix4x4 matrixMv) =>
             m_gsplatAsset.ComputeDepth(cmd, matrixMv, SorterResource, GsplatResource);
+
+        public bool TryGetPositions(NativeArray<float3> positions)
+        {
+            if (!m_gsplatAsset)
+            {
+                return false;
+            }
+
+            return m_gsplatAsset.TryGetPositions(positions);
+        }
+
+        /// <summary>
+        /// Rebuilds <see cref="SorterResource"/> if the active sort pass has changed since it was created.
+        /// </summary>
+        public void RefreshSorterResource()
+        {
+            if (m_sorterResourceVersion == GsplatSorter.Instance.SortPassVersion)
+            {
+                return;
+            }
+
+            SorterResource?.Dispose();
+            SorterResource = GsplatSorter.Instance.CreateSorterResource(SplatCount, OrderBuffer);
+            m_sorterResourceVersion = GsplatSorter.Instance.SortPassVersion;
+
+            m_cutoutsData = Array.Empty<GsplatCutout.ShaderData>();
+            ForceRefresh();
+        }
 
         Bounds ExtractBounds()
         {
@@ -92,6 +124,13 @@ namespace Gsplat
 
         public void DispatchInitOrder(GsplatCutout[] cutouts, Matrix4x4 matrixWorld, bool cutoutsUpdateBounds)
         {
+            if (cutouts.Length > 0 && !GsplatSorter.Instance.SupportsCutouts && !s_warnedCutoutsUnsupported)
+            {
+                Debug.LogWarning(
+                    "[GsplatRendererImpl] The CPU sort doesn't support cutouts, so they are ignored.");
+                s_warnedCutoutsUnsupported = true;
+            }
+
             if (cutouts.Length == 0 || !GsplatSorter.Instance.SupportsCutouts)
             {
                 if (m_cutoutsData.Length > 0)
@@ -156,6 +195,7 @@ namespace Gsplat
         {
             OrderBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Append, (int)splatCount, sizeof(uint));
             SorterResource = GsplatSorter.Instance.CreateSorterResource(splatCount, OrderBuffer);
+            m_sorterResourceVersion = GsplatSorter.Instance.SortPassVersion;
             m_cutoutsData = Array.Empty<GsplatCutout.ShaderData>();
             CutoutsBuffer = null;
             OrderSizeBuffer = new GraphicsBuffer(GraphicsBuffer.Target.IndirectArguments, 1, sizeof(uint));

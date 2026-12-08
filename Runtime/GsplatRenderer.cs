@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 using System.Linq;
+using Unity.Collections;
+using Unity.Mathematics;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -87,6 +89,17 @@ namespace Gsplat
 
         public void ComputeDepth(CommandBuffer cmd, Matrix4x4 matrixMv) => m_renderer.ComputeDepth(cmd, matrixMv);
 
+        /// <inheritdoc/>
+        public bool TryGetPositions(NativeArray<float3> positions)
+        {
+            if (m_renderer == null)
+            {
+                return false;
+            }
+
+            return m_renderer.TryGetPositions(positions);
+        }
+
         void OnEnable()
         {
             GsplatSorter.Instance.RegisterGsplat(this);
@@ -161,6 +174,7 @@ namespace Gsplat
 
             if (Valid && GsplatSettings.Instance.Valid && GsplatSorter.Instance.Valid)
             {
+                m_renderer.RefreshSorterResource();
                 m_renderer.EvaluateRefreshRequired(SortMode, SortRefreshRate - 1, CutoutsRefreshRate - 1);
                 m_renderer.DispatchInitOrder(Cutouts, transform.localToWorldMatrix, CutoutsUpdateBounds);
                 // Drawing is issued later this frame by GsplatSorter.Update, either as one merged global draw

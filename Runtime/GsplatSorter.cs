@@ -4,6 +4,8 @@
 
 using System.Collections.Generic;
 using System.Linq;
+using Unity.Collections;
+using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -26,6 +28,14 @@ namespace Gsplat
         public GsplatResource GsplatResource { get; }
         public uint SplatCount { get; }
         public byte SHBands { get; }
+
+        /// <summary>
+        /// Copies the splat positions into `positions`.
+        /// </summary>
+        public bool TryGetPositions(NativeArray<float3> positions)
+        {
+            return false;
+        }
     }
 
     public interface ISorterResource
@@ -34,6 +44,29 @@ namespace Gsplat
         public GraphicsBuffer InputKeys { get; }
         public bool Initialized { get; set; }
         public void Dispose();
+    }
+
+    /// <summary>
+    /// How splats are sorted before rendering.
+    /// </summary>
+    public enum GsplatSortMethod
+    {
+        /// <summary>
+        /// Sort on the GPU where the graphics API supports it (Direct3D 12, Vulkan and Metal), otherwise on the CPU.
+        /// </summary>
+        Auto,
+
+        /// <summary>
+        /// Always sort on the GPU, if the graphics API supports it.
+        /// </summary>
+        [InspectorName("GPU")]
+        Gpu,
+
+        /// <summary>
+        /// Always sort on the CPU.
+        /// </summary>
+        [InspectorName("CPU")]
+        Cpu
     }
 
     /// <summary>
@@ -109,9 +142,47 @@ namespace Gsplat
         /// </summary>
         public bool SupportsCutouts => m_sortPass != null && m_sortPass.SupportsCutouts;
 
-        public void InitSorter(ComputeShader computeShader)
+        /// <summary>
+        /// Changes every time the active sort pass is replaced.
+        /// </summary>
+        public int SortPassVersion { get; private set; }
+
+        /// <summary>
+        /// Chooses the sort pass that every renderer uses.
+        /// </summary>
+        /// <param name="computeShader">The GPU radix sort shader. Only used by the GPU sort.</param>
+        /// <param name="sortMethod">Which sort to use.</param>
+        public void InitSorter(ComputeShader computeShader, GsplatSortMethod sortMethod = GsplatSortMethod.Auto)
         {
-            m_sortPass = computeShader ? new GsplatSortPass(computeShader) : null;
+            SortPassVersion++;
+
+            if (sortMethod == GsplatSortMethod.Cpu)
+            {
+                m_sortPass = new GsplatCpuSortPass();
+                return;
+            }
+
+            GsplatSortPass gpuPass = computeShader ? new GsplatSortPass(computeShader) : null;
+            if (sortMethod == GsplatSortMethod.Gpu)
+            {
+                if (gpuPass == null || !gpuPass.Valid)
+                {
+                    Debug.LogWarning(
+                        $"[GsplatSorter] The GPU sort method isn't supported with {SystemInfo.graphicsDeviceType}, so no splats will be drawn. Set Sort Method to Auto or CPU in Project Settings > Gsplat.");
+                }
+
+                m_sortPass = gpuPass;
+                return;
+            }
+
+            if (gpuPass != null && gpuPass.Valid)
+            {
+                m_sortPass = gpuPass;
+            }
+            else
+            {
+                m_sortPass = new GsplatCpuSortPass();
+            }
         }
 
         public void InitGlobal(GsplatGlobalMaterial globalMaterial)
