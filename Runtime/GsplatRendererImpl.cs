@@ -21,6 +21,11 @@ namespace Gsplat
         public Bounds m_bounds;
         ulong m_gsplatAssetID;
 
+        /// <summary>
+        /// How many splats to draw: the splats left after cutouts, limited to those the sorter has a result for.
+        /// </summary>
+        public uint DrawCount => Math.Min(m_remainingCount, SorterResource?.ValidCount ?? uint.MaxValue);
+
         public GsplatResource GsplatResource;
         public GraphicsBuffer OrderBuffer { get; private set; }
         public GraphicsBuffer CutoutsBuffer { get; private set; }
@@ -303,10 +308,11 @@ namespace Gsplat
         public void Render(Transform transform, int layer, bool gammaToLinear = false, int shDegree = 3,
             float brightness = 1.0f, float scaleFactor = 1.0f, uint renderOrder = 0)
         {
-            if (m_remainingCount <= 0)
+            uint drawCount = DrawCount;
+            if (drawCount == 0)
                 return;
 
-            m_propertyBlock.SetInteger(k_splatCount, (int)m_remainingCount);
+            m_propertyBlock.SetInteger(k_splatCount, (int)drawCount);
             m_propertyBlock.SetInteger(k_gammaToLinear, gammaToLinear ? 1 : 0);
             m_propertyBlock.SetInteger(k_splatInstanceSize, (int)GsplatSettings.Instance.SplatInstanceSize);
             m_propertyBlock.SetInteger(k_shDegree, Math.Min(m_gsplatAsset.SHBands, shDegree));
@@ -323,7 +329,7 @@ namespace Gsplat
             };
 
             Graphics.RenderMeshPrimitives(rp, GsplatSettings.Instance.Mesh, 0,
-                Mathf.CeilToInt(m_remainingCount / (float)GsplatSettings.Instance.SplatInstanceSize));
+                Mathf.CeilToInt(drawCount / (float)GsplatSettings.Instance.SplatInstanceSize));
         }
     }
 }

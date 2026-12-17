@@ -189,7 +189,7 @@ namespace Gsplat
 
             Dispatch(cmd, new Args
             {
-                Count = gs.RemainingCount,
+                Count = gs.DrawCount,
                 MatrixMv = camera.worldToCameraMatrix * gs.transform.localToWorldMatrix,
                 InputKeys = res.InputKeys,
                 InputValues = res.OrderBuffer,

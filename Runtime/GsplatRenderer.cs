@@ -60,6 +60,9 @@ namespace Gsplat
             set => m_renderer.m_remainingCount = value;
         }
 
+        /// <inheritdoc/>
+        public uint DrawCount => m_renderer.DrawCount;
+
         public Bounds Bounds
         {
             get => m_renderer.m_bounds;

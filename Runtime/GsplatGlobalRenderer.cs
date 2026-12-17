@@ -164,7 +164,7 @@ namespace Gsplat
             // rather than the previous frame's merge result, which is stale whenever the renderer set changes.
             m_totalRemainingCount = 0;
             foreach (var gs in activeGsplats)
-                m_totalRemainingCount += gs.RemainingCount;
+                m_totalRemainingCount += gs.DrawCount;
 
             UpdateRendererTransforms(activeGsplats);
             UpdateRendererParams(activeGsplats);
@@ -383,7 +383,7 @@ namespace Gsplat
             {
                 var gs = activeGsplats[k];
                 if (gs.SorterResource is not { } res) continue;
-                uint cnt = gs.RemainingCount;
+                uint cnt = gs.DrawCount;
                 uint off = m_rendererOffsets[k];
                 if (cnt == 0) continue;
 
@@ -408,7 +408,7 @@ namespace Gsplat
             // The merged-so-far result starts in m_packScratch (renderer 0's range) and then ping-pongs between
             // m_mergeScratch and m_mergeScratch2.
 
-            uint mergedCount = activeGsplats[0].RemainingCount; // size of merged result so far
+            uint mergedCount = activeGsplats[0].DrawCount; // size of merged result so far
             uint mergedOffset = 0; // always at start of its scratch buffer
 
             GraphicsBuffer mergedOrders = m_packScratchOrders;
@@ -417,7 +417,7 @@ namespace Gsplat
             for (int k = 1; k < K; k++)
             {
                 var gs = activeGsplats[k];
-                uint cntK = gs.RemainingCount;
+                uint cntK = gs.DrawCount;
                 uint offK = m_rendererOffsets[k];
                 bool isFinal = (k == K - 1);
                 uint total = mergedCount + cntK;
@@ -459,8 +459,9 @@ namespace Gsplat
                 if (!isFinal)
                     cmd.SetComputeBufferParam(m_globalMaterial.MergeShader, kernel, k_outputDepths, dstDepths);
 
-                cmd.DispatchCompute(m_globalMaterial.MergeShader, kernel, (int)GsplatUtils.DivRoundUp(total, 256), 1,
-                    1);
+                if (total > 0)
+                    cmd.DispatchCompute(m_globalMaterial.MergeShader, kernel, (int)GsplatUtils.DivRoundUp(total, 256),
+                        1, 1);
 
                 mergedCount = total;
                 mergedOffset = 0; // output always starts at 0 in the destination buffer
