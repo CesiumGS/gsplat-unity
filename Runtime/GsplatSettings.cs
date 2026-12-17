@@ -68,6 +68,11 @@ namespace Gsplat
         }
 
         public ComputeShader ComputeShader;
+
+        [Tooltip(
+            "How splats are sorted. Auto sorts on the GPU where the graphics API supports it (Direct3D 12, Vulkan and Metal), otherwise on the CPU. The CPU sort is slower and ignores cutouts.")]
+        public GsplatSortMethod SortMethod;
+
         public GsplatGlobalMaterial GlobalMaterial;
 
         [Tooltip(
@@ -102,6 +107,7 @@ namespace Gsplat
         }
 
         ComputeShader m_prevComputeShader;
+        GsplatSortMethod m_prevSortMethod;
         uint m_prevSplatInstanceSize;
 
         [HideInInspector] [SerializeField] string m_version = "1.0.0";
@@ -132,6 +138,7 @@ namespace Gsplat
         {
             Version = GsplatUtils.k_Version;
             ComputeShader = DefaultComputeShader;
+            SortMethod = GsplatSortMethod.Auto;
             GlobalMaterial = DefaultGlobalMaterial;
             Materials = DefaultMaterials;
             SplatInstanceSize = 128;
@@ -177,10 +184,11 @@ namespace Gsplat
 
         void OnValidate()
         {
-            if (ComputeShader != m_prevComputeShader)
+            if (ComputeShader != m_prevComputeShader || SortMethod != m_prevSortMethod)
             {
-                GsplatSorter.Instance.InitSorter(ComputeShader);
+                GsplatSorter.Instance.InitSorter(ComputeShader, SortMethod);
                 m_prevComputeShader = ComputeShader;
+                m_prevSortMethod = SortMethod;
             }
 
             GsplatSorter.Instance.InitGlobal(GlobalMaterial);
@@ -204,9 +212,10 @@ namespace Gsplat
 
         void OnEnable()
         {
-            GsplatSorter.Instance.InitSorter(ComputeShader);
+            GsplatSorter.Instance.InitSorter(ComputeShader, SortMethod);
             GsplatSorter.Instance.InitGlobal(GlobalMaterial);
             m_prevComputeShader = ComputeShader;
+            m_prevSortMethod = SortMethod;
 
             CreateMeshInstance();
             m_prevSplatInstanceSize = SplatInstanceSize;

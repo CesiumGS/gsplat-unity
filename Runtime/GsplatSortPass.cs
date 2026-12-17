@@ -11,7 +11,7 @@ using UnityEngine.Rendering;
 
 namespace Gsplat
 {
-    public class GsplatSortPass
+    public class GsplatSortPass : IGsplatSortPass
     {
         static readonly int k_eNumKeys = Shader.PropertyToID("e_numKeys");
         static readonly int k_eThreadBlocks = Shader.PropertyToID("e_threadBlocks");
@@ -86,6 +86,30 @@ namespace Gsplat
             }
         }
 
+        class Resource : ISorterResource
+        {
+            public GraphicsBuffer OrderBuffer { get; }
+
+            public GraphicsBuffer InputKeys { get; private set; }
+            public SupportResources Resources { get; }
+            public bool Initialized { get; set; }
+
+            public Resource(uint count, GraphicsBuffer orderBuffer)
+            {
+                OrderBuffer = orderBuffer;
+                InputKeys = new GraphicsBuffer(GraphicsBuffer.Target.Structured, (int)count, sizeof(uint));
+                Resources = SupportResources.Load(count);
+                Initialized = false;
+            }
+
+            public void Dispose()
+            {
+                InputKeys?.Dispose();
+                Resources.Dispose();
+                InputKeys = null;
+            }
+        }
+
         readonly ComputeShader m_CS;
         readonly int m_kernelInitPayload = -1;
         readonly int m_kernelInitDeviceRadixSort = -1;
@@ -96,6 +120,9 @@ namespace Gsplat
         readonly bool m_Valid;
 
         public bool Valid => m_Valid;
+
+        /// <inheritdoc/>
+        public bool SupportsCutouts => true;
 
         public GsplatSortPass(ComputeShader cs)
         {
@@ -132,6 +159,42 @@ namespace Gsplat
                 cs.EnableKeyword(vulkanKeyword);
             else
                 cs.DisableKeyword(vulkanKeyword);
+        }
+
+        /// <inheritdoc/>
+        public ISorterResource CreateResource(uint count, GraphicsBuffer orderBuffer)
+        {
+            return new Resource(count, orderBuffer);
+        }
+
+        /// <inheritdoc/>
+        public void ComputeDepth(CommandBuffer cmd, IGsplat gs, Camera camera)
+        {
+            gs.ComputeDepth(cmd, camera.worldToCameraMatrix * gs.transform.localToWorldMatrix);
+        }
+
+        /// <inheritdoc/>
+        public void Sort(CommandBuffer cmd, IGsplat gs, Camera camera)
+        {
+            if (gs.SorterResource is not Resource res)
+            {
+                return;
+            }
+
+            if (!res.Initialized)
+            {
+                InitPayload(cmd, res.OrderBuffer, (uint)res.OrderBuffer.count);
+                res.Initialized = true;
+            }
+
+            Dispatch(cmd, new Args
+            {
+                Count = gs.DrawCount,
+                MatrixMv = camera.worldToCameraMatrix * gs.transform.localToWorldMatrix,
+                InputKeys = res.InputKeys,
+                InputValues = res.OrderBuffer,
+                Resources = res.Resources
+            });
         }
 
         // fill the payload buffer with 0, 1, 2, ..., count-1

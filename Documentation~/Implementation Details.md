@@ -32,7 +32,7 @@ This pre-pass performs precalculations when needed. Currently, it is only used t
 
 This pass sorts the splats by their depth to the camera. The sorting is performed entirely on the GPU using `Gsplat.compute`. This compute shader leverages a highly optimized radix sort implementation from `DeviceRadixSort.hlsl`.
 
-*   **Integration**: The sorting is initiated by custom render pipeline hooks: `GsplatURPFeature` for URP, `GsplatHDRPPass` for HDRP, or `GsplatSorter.OnPreCullCamera` for BiRP. These hooks call `GsplatSorter.DispatchSort`.
+*   **Integration**: The sorting is initiated by custom render pipeline hooks: `GsplatURPFeature` for URP, `GsplatHDRPPass` for HDRP, or `GsplatSorter.OnPreCullCamera` for BiRP. These hooks call `GsplatSorter.DispatchSort`, which hands each renderer to the active `IGsplatSortPass` (`GsplatSortPass` is the GPU radix sort described here): first `ComputeDepth`, then `Sort` for the renderers that need re-sorting this frame.
 *   **Sorting Steps**:
     1.  **InitPayload** (Optional): If the payload buffer (`b_sortPayload`/`OrderBuffer`) has not been initialized, fill it with sequential indices (0, 1, 2, ... `SplatCount`-1).
     2.  **CalcDepth**: `IGsplat.ComputeDepth` runs an asset\-specific compute kernel (`CalcDepth` or `CalcDepthSpark`) to calculates view-space depth of each splat, and stores them into `SorterResource.InputKeys` which will be used as the sorting key.

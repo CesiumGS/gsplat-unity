@@ -7,6 +7,8 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using Unity.Collections;
+using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -220,5 +222,13 @@ namespace Gsplat
 
         public abstract void InitOrder(ISorterResource sorterResource, GsplatResource resource,
             bool updateBounds);
+
+        /// <summary>
+        /// Copies the splat positions into `positions`.
+        /// </summary>
+        public virtual bool TryGetPositions(NativeArray<float3> positions)
+        {
+            return false;
+        }
     }
 }
